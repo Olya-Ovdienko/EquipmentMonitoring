@@ -1,0 +1,159 @@
+name: Jira PR updates
+
+on:
+  pull_request:
+    branches:
+      - main
+      - master
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - edited
+      - closed
+
+permissions:
+  contents: read
+
+jobs:
+  update-jira:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comment on Jira or mark it Done after merge
+        env:
+          JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_EVENT_ACTION: ${{ github.event.action }}
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+        run: node <<'NODE'
+          const fs = require('node:fs');
+
+          async function main() {
+            const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+            const pullRequest = event.pull_request;
+            if (!pullRequest) {
+              throw new Error('This workflow expected a pull_request event.');
+            }
+
+            const action = process.env.GITHUB_EVENT_ACTION;
+            const targetBranch = pullRequest.base?.ref;
+            const isMergedIntoDefaultBranch = action === 'closed'
+              && pullRequest.merged === true
+              && ['main', 'master'].includes(targetBranch);
+            const shouldComment = ['opened', 'reopened', 'synchronize', 'edited'].includes(action);
+
+            if (action === 'closed' && !isMergedIntoDefaultBranch) {
+              console.log('PR was closed without merging into main or master; Jira was not changed.');
+              return;
+            }
+            if (!shouldComment && !isMergedIntoDefaultBranch) {
+              console.log(`No Jira action is required for pull_request action: ${action}`);
+              return;
+            }
+
+            const missingSecrets = ['JIRA_BASE_URL', 'JIRA_EMAIL', 'JIRA_API_TOKEN']
+              .filter((name) => !process.env[name]?.trim());
+            if (missingSecrets.length > 0) {
+              throw new Error(`Missing required GitHub Actions secrets: ${missingSecrets.join(', ')}`);
+            }
+
+            const baseUrl = process.env.JIRA_BASE_URL.trim().replace(/\/+$/, '');
+            const parsedBaseUrl = new URL(baseUrl);
+            if (parsedBaseUrl.protocol !== 'https:' || parsedBaseUrl.pathname !== '/') {
+              throw new Error('JIRA_BASE_URL must be an HTTPS Jira site URL without a path.');
+            }
+
+            const repository = process.env.GITHUB_REPOSITORY;
+            if (pullRequest.head?.repo?.full_name !== repository) {
+              throw new Error('Jira updates are only enabled for PRs from branches in this repository; fork PRs are not supported.');
+            }
+
+            const issueKey = pullRequest.title.match(/\b[A-Z][A-Z0-9]*-\d+\b/)?.[0];
+            if (!issueKey) {
+              throw new Error('No Jira issue key was found in the PR title (expected a key such as EPT-38).');
+            }
+
+            const authorization = `Basic ${Buffer.from(`${process.env.JIRA_EMAIL.trim()}:${process.env.JIRA_API_TOKEN.trim()}`).toString('base64')}`;
+            async function jiraRequest(path, options = {}) {
+              const response = await fetch(`${baseUrl}/rest/api/2/${path}`, {
+                ...options,
+                headers: {
+                  Accept: 'application/json',
+                  Authorization: authorization,
+                  ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+                  ...options.headers,
+                },
+              });
+              const responseText = await response.text();
+              if (!response.ok) {
+                throw new Error(`Jira API request failed (${response.status}) for ${path}: ${responseText.slice(0, 1000)}`);
+              }
+              return responseText ? JSON.parse(responseText) : null;
+            }
+
+            if (isMergedIntoDefaultBranch) {
+              const issuePath = `issue/${encodeURIComponent(issueKey)}`;
+              const currentIssue = await jiraRequest(`${issuePath}?fields=status`);
+              if (currentIssue.fields.status.name.toLowerCase() === 'done') {
+                console.log(`${issueKey} is already Done.`);
+                return;
+              }
+
+              const transitionData = await jiraRequest(`${issuePath}/transitions?expand=transitions.fields`);
+              const doneTransition = transitionData.transitions.find(
+                (transition) => transition.to?.name?.toLowerCase() === 'done',
+              );
+              if (!doneTransition) {
+                throw new Error(`Jira does not offer a transition to Done for ${issueKey} from its current status.`);
+              }
+
+              await jiraRequest(`${issuePath}/transitions`, {
+                method: 'POST',
+                body: JSON.stringify({ transition: { id: doneTransition.id } }),
+              });
+
+              const updatedIssue = await jiraRequest(`${issuePath}?fields=status`);
+              if (updatedIssue.fields.status.name.toLowerCase() !== 'done') {
+                throw new Error(`Jira accepted the transition, but ${issueKey} is now '${updatedIssue.fields.status.name}', not Done.`);
+              }
+              console.log(`Transitioned ${issueKey} to Done after PR #${pullRequest.number} was merged into ${targetBranch}.`);
+              return;
+            }
+
+            const marker = `<!-- github-pr-comment:${repository}#${pullRequest.number} -->`;
+            const commentBody = `${marker}\nPull Request: ${pullRequest.html_url}`;
+            const issuePath = `issue/${encodeURIComponent(issueKey)}`;
+            let startAt = 0;
+            let total = 0;
+            let existingComment;
+
+            do {
+              const page = await jiraRequest(`${issuePath}/comment?startAt=${startAt}&maxResults=100`);
+              existingComment = page.comments.find((comment) => comment.body?.includes(marker));
+              if (existingComment) break;
+              startAt += page.comments.length;
+              total = page.total;
+            } while (startAt < total);
+
+            if (existingComment) {
+              await jiraRequest(`${issuePath}/comment/${existingComment.id}`, {
+                method: 'PUT',
+                body: JSON.stringify({ body: commentBody }),
+              });
+              console.log(`Updated the existing Jira comment for ${issueKey} and PR #${pullRequest.number}.`);
+            } else {
+              await jiraRequest(`${issuePath}/comment`, {
+                method: 'POST',
+                body: JSON.stringify({ body: commentBody }),
+              });
+              console.log(`Added the PR link to ${issueKey}.`);
+            }
+          }
+
+          main().catch((error) => {
+            console.error(error.message);
+            process.exitCode = 1;
+          });
+          NODE
