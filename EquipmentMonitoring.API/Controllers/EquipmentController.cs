@@ -11,8 +11,26 @@ namespace EquipmentMonitoring.API.Controllers;
 /// <remarks>Equipment is validated and persisted through the application service.</remarks>
 [ApiController]
 [Route("api/v1/equipment")]
-public sealed class EquipmentController(IEquipmentRegistrationService registrationService) : ControllerBase
+public sealed class EquipmentController(
+    IEquipmentRegistrationService registrationService,
+    IEquipmentService equipmentService) : ControllerBase
 {
+    /// <summary>Gets all registered equipment items.</summary>
+    /// <remarks>Returns an empty JSON array when no equipment is registered.</remarks>
+    [HttpGet]
+    [SwaggerOperation(
+        Summary = "Get equipment",
+        Description = "Returns all registered equipment items.",
+        OperationId = "GetEquipment",
+        Tags = new[] { "Equipment" })]
+    [ProducesResponseType(typeof(IReadOnlyList<EquipmentResponseDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<EquipmentResponseDto>>> Get(
+        CancellationToken cancellationToken)
+    {
+        var equipment = await equipmentService.GetAsync(cancellationToken);
+        return Ok(equipment);
+    }
+
     /// <summary>Registers a new equipment item.</summary>
     /// <remarks>
     /// Accepts a JSON <see cref="CreateEquipmentDto"/>. Name is required and must contain 3–100

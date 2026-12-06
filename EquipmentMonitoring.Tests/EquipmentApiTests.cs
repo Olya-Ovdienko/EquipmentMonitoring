@@ -19,6 +19,87 @@ public class EquipmentApiTests
     private const string Endpoint = "/api/v1/equipment";
 
     [Fact]
+    public async Task Get_Equipment_When_None_Exist_Returns_Empty_Array()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var api = await ApiTestHost.CreateAsync(cancellationToken);
+
+        using var response = await api.Client.GetAsync(Endpoint, cancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var equipment = await response.Content.ReadFromJsonAsync<EquipmentResponseDto[]>(cancellationToken);
+        Assert.NotNull(equipment);
+        Assert.Empty(equipment);
+    }
+
+    [Fact]
+    public async Task Get_Equipment_Returns_All_Response_Fields()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var request = CreateValidRequest("SN-GET-001");
+        await using var api = await ApiTestHost.CreateAsync(cancellationToken);
+
+        using var createResponse = await api.Client.PostAsJsonAsync(Endpoint, request, cancellationToken);
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+
+        var created = await createResponse.Content.ReadFromJsonAsync<EquipmentResponseDto>(cancellationToken);
+        Assert.NotNull(created);
+
+        using var response = await api.Client.GetAsync(Endpoint, cancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var equipment = await response.Content.ReadFromJsonAsync<EquipmentResponseDto[]>(cancellationToken);
+        var result = Assert.Single(equipment!);
+        Assert.Equal(created.Id, result.Id);
+        Assert.Equal(request.Name, result.Name);
+        Assert.Equal(request.Type, result.Type);
+        Assert.Equal(request.SerialNumber, result.SerialNumber);
+        Assert.Equal(request.Location, result.Location);
+        Assert.Equal(created.Status, result.Status);
+        Assert.Equal(created.CreatedAt, result.CreatedAt);
+    }
+
+    [Fact]
+    public async Task Get_Equipment_Does_Not_Change_Database_Data()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var request = CreateValidRequest("SN-GET-READ-ONLY");
+        await using var api = await ApiTestHost.CreateAsync(cancellationToken);
+
+        using var createResponse = await api.Client.PostAsJsonAsync(Endpoint, request, cancellationToken);
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        var created = await createResponse.Content.ReadFromJsonAsync<EquipmentResponseDto>(cancellationToken);
+        Assert.NotNull(created);
+
+        Equipment before;
+        await using (var scope = api.Services.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<EquipmentDbContext>();
+            before = await dbContext.Equipments
+                .AsNoTracking()
+                .SingleAsync(equipment => equipment.Id == created.Id, cancellationToken);
+        }
+
+        using var response = await api.Client.GetAsync(Endpoint, cancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        await using var verificationScope = api.Services.CreateAsyncScope();
+        var verificationContext = verificationScope.ServiceProvider.GetRequiredService<EquipmentDbContext>();
+        var after = await verificationContext.Equipments
+            .AsNoTracking()
+            .SingleAsync(equipment => equipment.Id == created.Id, cancellationToken);
+
+        Assert.Equal(before.Id, after.Id);
+        Assert.Equal(before.Name, after.Name);
+        Assert.Equal(before.Type, after.Type);
+        Assert.Equal(before.SerialNumber, after.SerialNumber);
+        Assert.Equal(before.Location, after.Location);
+        Assert.Equal(before.Status, after.Status);
+        Assert.Equal(before.CreatedAt, after.CreatedAt);
+        Assert.Equal(1, await verificationContext.Equipments.CountAsync(cancellationToken));
+    }
+
+    [Fact]
     public async Task Post_Valid_Equipment_Returns_Created()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

@@ -10,6 +10,22 @@ namespace EquipmentMonitoring.Tests;
 public class EquipmentRepositoryTests
 {
     [Fact]
+    public async Task GetAsync_Should_Return_Empty_List_When_Equipment_Does_Not_Exist()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var connection = await CreateOpenConnectionAsync(cancellationToken);
+        var options = CreateOptions(connection);
+
+        await using var context = new EquipmentDbContext(options);
+        await context.Database.EnsureCreatedAsync(cancellationToken);
+        IEquipmentRepository repository = new EquipmentRepository(context);
+
+        var result = await repository.GetAsync(cancellationToken);
+
+        Assert.Empty(result);
+    }
+
+    [Fact]
     public async Task AddAsync_Should_Save_Equipment_To_Database()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

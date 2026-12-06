@@ -23,6 +23,13 @@ public sealed class EquipmentRepository(EquipmentDbContext dbContext) : IEquipme
         }
     }
 
+    public async Task<IReadOnlyList<Equipment>> GetAsync(CancellationToken cancellationToken)
+    {
+        return await dbContext.Equipments
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+    }
+
     public Task<Equipment?> GetByIdAsync(Guid id, CancellationToken cancellationToken)
     {
         return dbContext.Equipments
