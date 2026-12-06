@@ -40,6 +40,7 @@ else
 }
 builder.Services.AddScoped<IEquipmentSerialNumberChecker, EquipmentSerialNumberChecker>();
 builder.Services.AddScoped<IEquipmentRepository, EquipmentRepository>();
+builder.Services.AddScoped<IEquipmentService, EquipmentService>();
 builder.Services.AddScoped<IMeasurementRepository, MeasurementRepository>();
 builder.Services.AddScoped<IThresholdRepository, ThresholdRepository>();
 builder.Services.AddScoped<IAlertRepository, AlertRepository>();
