@@ -16,8 +16,8 @@ public class MaintenanceResponseDto
     /// <summary>
     /// Identifier of the associated equipment.
     /// </summary>
-    /// <example>1</example>
-    public int EquipmentId { get; set; }
+    /// <example>2f23e6f4-5c0d-4c63-9e88-69f12c1fc491</example>
+    public Guid EquipmentId { get; set; }
 
     /// <summary>
     /// Scheduled date for maintenance.
