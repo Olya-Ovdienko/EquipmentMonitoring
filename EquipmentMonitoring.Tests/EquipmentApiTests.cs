@@ -36,27 +36,41 @@ public class EquipmentApiTests
     public async Task Get_Equipment_Returns_All_Response_Fields()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        var request = CreateValidRequest("SN-GET-001");
+        var firstRequest = CreateValidRequest("SN-GET-001");
+        var secondRequest = CreateValidRequest("SN-GET-002");
         await using var api = await ApiTestHost.CreateAsync(cancellationToken);
 
-        using var createResponse = await api.Client.PostAsJsonAsync(Endpoint, request, cancellationToken);
-        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        using var firstCreateResponse = await api.Client.PostAsJsonAsync(
+            Endpoint,
+            firstRequest,
+            cancellationToken);
+        Assert.Equal(HttpStatusCode.Created, firstCreateResponse.StatusCode);
 
-        var created = await createResponse.Content.ReadFromJsonAsync<EquipmentResponseDto>(cancellationToken);
-        Assert.NotNull(created);
+        var firstCreated = await firstCreateResponse.Content.ReadFromJsonAsync<EquipmentResponseDto>(cancellationToken);
+        Assert.NotNull(firstCreated);
+
+        using var secondCreateResponse = await api.Client.PostAsJsonAsync(
+            Endpoint,
+            secondRequest,
+            cancellationToken);
+        Assert.Equal(HttpStatusCode.Created, secondCreateResponse.StatusCode);
+
+        var secondCreated = await secondCreateResponse.Content.ReadFromJsonAsync<EquipmentResponseDto>(cancellationToken);
+        Assert.NotNull(secondCreated);
 
         using var response = await api.Client.GetAsync(Endpoint, cancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var equipment = await response.Content.ReadFromJsonAsync<EquipmentResponseDto[]>(cancellationToken);
-        var result = Assert.Single(equipment!);
-        Assert.Equal(created.Id, result.Id);
-        Assert.Equal(request.Name, result.Name);
-        Assert.Equal(request.Type, result.Type);
-        Assert.Equal(request.SerialNumber, result.SerialNumber);
-        Assert.Equal(request.Location, result.Location);
-        Assert.Equal(created.Status, result.Status);
-        Assert.Equal(created.CreatedAt, result.CreatedAt);
+        Assert.NotNull(equipment);
+        Assert.Equal(2, equipment.Length);
+
+        var resultsById = equipment.ToDictionary(item => item.Id);
+        Assert.Contains(firstCreated.Id, resultsById.Keys);
+        Assert.Contains(secondCreated.Id, resultsById.Keys);
+
+        AssertEquipmentResponse(resultsById[firstCreated.Id], firstRequest, firstCreated);
+        AssertEquipmentResponse(resultsById[secondCreated.Id], secondRequest, secondCreated);
     }
 
     [Fact]
@@ -259,6 +273,20 @@ public class EquipmentApiTests
         SerialNumber = serialNumber,
         Location = "Лабораторія"
     };
+
+    private static void AssertEquipmentResponse(
+        EquipmentResponseDto actual,
+        CreateEquipmentDto request,
+        EquipmentResponseDto created)
+    {
+        Assert.Equal(created.Id, actual.Id);
+        Assert.Equal(request.Name, actual.Name);
+        Assert.Equal(request.Type, actual.Type);
+        Assert.Equal(request.SerialNumber, actual.SerialNumber);
+        Assert.Equal(request.Location, actual.Location);
+        Assert.Equal(created.Status, actual.Status);
+        Assert.Equal(created.CreatedAt, actual.CreatedAt);
+    }
 
     private static async Task AssertBadRequestHasFieldsAsync(
         HttpResponseMessage response,
