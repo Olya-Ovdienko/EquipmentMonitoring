@@ -1,3 +1,4 @@
+using System.Linq;
 using EquipmentMonitoring.Application.Abstractions;
 using EquipmentMonitoring.Domain;
 using EquipmentMonitoring.Infrastructure.Persistence;
@@ -9,6 +10,70 @@ namespace EquipmentMonitoring.Tests;
 
 public class EquipmentRepositoryTests
 {
+    [Fact]
+    public async Task GetAsync_Should_Return_Empty_List_When_Equipment_Does_Not_Exist()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var connection = await CreateOpenConnectionAsync(cancellationToken);
+        var options = CreateOptions(connection);
+
+        await using var context = new EquipmentDbContext(options);
+        await context.Database.EnsureCreatedAsync(cancellationToken);
+        IEquipmentRepository repository = new EquipmentRepository(context);
+
+        var result = await repository.GetAsync(cancellationToken);
+
+        Assert.Empty(result);
+    }
+
+    [Fact]
+    public async Task GetAsync_Should_Return_All_Equipment_With_All_Properties()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var connection = await CreateOpenConnectionAsync(cancellationToken);
+        var options = CreateOptions(connection);
+        var firstEquipment = CreateEquipment();
+        var secondEquipment = new Equipment(
+            "Second Equipment",
+            "Server",
+            "SN-REPOSITORY-002",
+            "Lab 2");
+
+        await using (var writeContext = new EquipmentDbContext(options))
+        {
+            await writeContext.Database.EnsureCreatedAsync(cancellationToken);
+            IEquipmentRepository repository = new EquipmentRepository(writeContext);
+            await repository.AddAsync(firstEquipment, cancellationToken);
+            await repository.AddAsync(secondEquipment, cancellationToken);
+        }
+
+        await using var readContext = new EquipmentDbContext(options);
+        IEquipmentRepository readRepository = new EquipmentRepository(readContext);
+
+        var result = await readRepository.GetAsync(cancellationToken);
+
+        Assert.Equal(2, result.Count);
+        var resultById = result.ToDictionary(equipment => equipment.Id);
+
+        Assert.Contains(firstEquipment.Id, resultById.Keys);
+        var firstResult = resultById[firstEquipment.Id];
+        Assert.Equal(firstEquipment.Name, firstResult.Name);
+        Assert.Equal(firstEquipment.Type, firstResult.Type);
+        Assert.Equal(firstEquipment.SerialNumber, firstResult.SerialNumber);
+        Assert.Equal(firstEquipment.Location, firstResult.Location);
+        Assert.Equal(firstEquipment.Status, firstResult.Status);
+        Assert.Equal(firstEquipment.CreatedAt, firstResult.CreatedAt);
+
+        Assert.Contains(secondEquipment.Id, resultById.Keys);
+        var secondResult = resultById[secondEquipment.Id];
+        Assert.Equal(secondEquipment.Name, secondResult.Name);
+        Assert.Equal(secondEquipment.Type, secondResult.Type);
+        Assert.Equal(secondEquipment.SerialNumber, secondResult.SerialNumber);
+        Assert.Equal(secondEquipment.Location, secondResult.Location);
+        Assert.Equal(secondEquipment.Status, secondResult.Status);
+        Assert.Equal(secondEquipment.CreatedAt, secondResult.CreatedAt);
+    }
+
     [Fact]
     public async Task AddAsync_Should_Save_Equipment_To_Database()
     {
