@@ -18,7 +18,7 @@ public class UpdateMaintenanceDtoValidator : AbstractValidator<UpdateMaintenance
             .WithMessage("Некоректний статус обслуговування.");
 
         RuleFor(x => x.PerformedDate)
-            .LessThanOrEqualTo(DateTime.UtcNow)
+            .Must(performedDate => performedDate <= DateTime.UtcNow)
             .When(x => x.PerformedDate.HasValue)
             .WithMessage("Фактична дата виконання не може бути в майбутньому.");
     }

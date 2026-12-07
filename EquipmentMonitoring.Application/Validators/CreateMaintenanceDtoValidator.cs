@@ -13,7 +13,9 @@ public class CreateMaintenanceDtoValidator : AbstractValidator<CreateMaintenance
 
         RuleFor(x => x.ScheduledDate)
             .NotEmpty()
-            .WithMessage("ScheduledDate is required.");
+            .WithMessage("ScheduledDate is required.")
+            .GreaterThanOrEqualTo(DateTime.UtcNow.Date)
+            .WithMessage("ScheduledDate cannot be in the past.");
 
         RuleFor(x => x.Description)
             .NotEmpty()

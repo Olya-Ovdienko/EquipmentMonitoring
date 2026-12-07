@@ -1,7 +1,7 @@
 name: Jira PR updates
 
 on:
-  pull_request:
+  pull_request_target:
     branches:
       - main
       - master
@@ -24,10 +24,8 @@ jobs:
           JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
           JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_EVENT_ACTION: ${{ github.event.action }}
-          GITHUB_EVENT_PATH: ${{ github.event_path }}
-        run: node <<'NODE'
+        run: |
+          node <<'NODE'
           const fs = require('node:fs');
 
           async function main() {
@@ -37,19 +35,31 @@ jobs:
               throw new Error('This workflow expected a pull_request event.');
             }
 
-            const action = process.env.GITHUB_EVENT_ACTION;
+            const action = event.action;
             const targetBranch = pullRequest.base?.ref;
-            const isMergedIntoDefaultBranch = action === 'closed'
+            const isMergedIntoMaster = action === 'closed'
               && pullRequest.merged === true
-              && ['main', 'master'].includes(targetBranch);
+              && targetBranch === 'master';
             const shouldComment = ['opened', 'reopened', 'synchronize', 'edited'].includes(action);
 
-            if (action === 'closed' && !isMergedIntoDefaultBranch) {
-              console.log('PR was closed without merging into main or master; Jira was not changed.');
+            if (action === 'closed' && !isMergedIntoMaster) {
+              console.log('PR was closed without merging into master; Jira was not changed.');
               return;
             }
-            if (!shouldComment && !isMergedIntoDefaultBranch) {
+            if (!shouldComment && !isMergedIntoMaster) {
               console.log(`No Jira action is required for pull_request action: ${action}`);
+              return;
+            }
+
+            const repository = process.env.GITHUB_REPOSITORY;
+            if (pullRequest.head?.repo?.full_name !== repository) {
+              console.log('Jira updates are skipped for pull requests from forks.');
+              return;
+            }
+
+            const issueKey = pullRequest.title.match(/\b[A-Z][A-Z0-9]*-\d+\b/)?.[0];
+            if (!issueKey) {
+              console.log('No Jira issue key found in the PR title; Jira was not changed.');
               return;
             }
 
@@ -63,16 +73,6 @@ jobs:
             const parsedBaseUrl = new URL(baseUrl);
             if (parsedBaseUrl.protocol !== 'https:' || parsedBaseUrl.pathname !== '/') {
               throw new Error('JIRA_BASE_URL must be an HTTPS Jira site URL without a path.');
-            }
-
-            const repository = process.env.GITHUB_REPOSITORY;
-            if (pullRequest.head?.repo?.full_name !== repository) {
-              throw new Error('Jira updates are only enabled for PRs from branches in this repository; fork PRs are not supported.');
-            }
-
-            const issueKey = pullRequest.title.match(/\b[A-Z][A-Z0-9]*-\d+\b/)?.[0];
-            if (!issueKey) {
-              throw new Error('No Jira issue key was found in the PR title (expected a key such as EPT-38).');
             }
 
             const authorization = `Basic ${Buffer.from(`${process.env.JIRA_EMAIL.trim()}:${process.env.JIRA_API_TOKEN.trim()}`).toString('base64')}`;
@@ -93,7 +93,7 @@ jobs:
               return responseText ? JSON.parse(responseText) : null;
             }
 
-            if (isMergedIntoDefaultBranch) {
+            if (isMergedIntoMaster) {
               const issuePath = `issue/${encodeURIComponent(issueKey)}`;
               const currentIssue = await jiraRequest(`${issuePath}?fields=status`);
               if (currentIssue.fields.status.name.toLowerCase() === 'done') {
