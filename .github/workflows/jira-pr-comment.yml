@@ -35,7 +35,7 @@ jobs:
               throw new Error('This workflow expected a pull_request event.');
             }
 
-            const action = process.env.GITHUB_EVENT_ACTION;
+            const action = event.action;
             const targetBranch = pullRequest.base?.ref;
             const isMergedIntoMaster = action === 'closed'
               && pullRequest.merged === true
